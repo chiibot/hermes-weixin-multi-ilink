@@ -15,6 +15,10 @@ Hermes Agent 网关插件：通过 iLink Bot API 同时接入多个微信账号�
 - 消息去重、文本批处理
 - Typing 指示器
 
+## X/Twitter 配套插件
+
+如果微信群聊或私聊流程还需要读取 X/Twitter 账号、做公开内容调研，或执行明确开启的发布动作，可以配合 [Hermes Tweet](https://github.com/Xquik-dev/hermes-tweet)。本插件继续负责微信多实例接入和消息投递，Hermes Tweet 负责 X/Twitter 上下文。
+
 ## 安装
 
 ```bash
