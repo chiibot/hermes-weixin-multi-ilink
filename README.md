@@ -52,7 +52,7 @@ python3 setup_instance.py add rong     # 添加另一个号
 流程：
 1. 终端显示二维码
 2. 用微信扫描确认
-3. 选择 DM 策略（pairing / open / allowlist / disabled）
+3. 选择 DM 策略（allowlist / open / disabled）
 4. 自动写入 config.yaml
 5. 重启 gateway：`hermes gateway restart`
 
@@ -81,7 +81,9 @@ platforms:
       token: "abc123@im.bot:060000..."
       base_url: "https://ilinkai.weixin.qq.com"
       cdn_base_url: "https://novac2c.cdn.weixin.qq.com/c2c"
-      dm_policy: "pairing"
+      dm_policy: "allowlist"
+      allowed_users:
+        - "the scanned conversation counterpart"
       group_policy: "disabled"
       connect_notify:
         - "402156474"
@@ -102,6 +104,8 @@ platforms:
 | `pairing` | 配对模式（推荐） |
 | `allowlist` | 仅白名单用户 |
 | `disabled` | 禁用私聊 |
+
+本插件的 iLink 实例不使用 Hermes pairing。推荐使用 `allowlist`，安装脚本会自动把扫码得到的唯一对话对象写入 `allowed_users`。
 
 ### 连接通知
 

@@ -135,19 +135,22 @@ def cmd_add(instance_name: str):
 
     # Configure DM policy
     print("\n  DM access policy:")
-    print("    [0] Pairing (recommended) - users request access via code")
+    print("    [0] Allowlist (recommended) - only the scanned conversation counterpart")
     print("    [1] Open - anyone can message")
-    print("    [2] Allowlist - only listed user IDs")
+    print("    [2] Custom allowlist - only listed user IDs")
     print("    [3] Disabled - no DMs")
     choice = input("  Choose [0-3, default=0]: ").strip() or "0"
 
-    dm_policy_map = {"0": "pairing", "1": "open", "2": "allowlist", "3": "disabled"}
-    dm_policy = dm_policy_map.get(choice, "pairing")
+    dm_policy_map = {"0": "allowlist", "1": "open", "2": "allowlist", "3": "disabled"}
+    dm_policy = dm_policy_map.get(choice, "allowlist")
 
     allowed_users = []
     if dm_policy == "allowlist":
-        users_input = input("  Allowed user IDs (comma-separated): ").strip()
-        allowed_users = [u.strip() for u in users_input.split(",") if u.strip()]
+        if choice == "0" and user_id:
+            allowed_users = [user_id]
+        else:
+            users_input = input("  Allowed user IDs (comma-separated): ").strip()
+            allowed_users = [u.strip() for u in users_input.split(",") if u.strip()]
 
     # Build instance config
     instance_cfg = {
