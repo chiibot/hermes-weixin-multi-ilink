@@ -342,6 +342,7 @@ class WeixinMultiAdapter(BasePlatformAdapter):
         self._send_session: Optional[aiohttp.ClientSession] = None
         self._poll_task: Optional[asyncio.Task] = None
         self._connect_notify_task: Optional[asyncio.Task] = None
+        self._pending_connect_notify_targets: set[str] = set()
         self._dedup = MessageDeduplicator(ttl_seconds=MESSAGE_DEDUP_TTL_SECONDS)
 
         self._account_id = self._get_config_value(extra, "account_id", default="").strip()
@@ -477,6 +478,7 @@ class WeixinMultiAdapter(BasePlatformAdapter):
             except asyncio.CancelledError:
                 pass
         self._connect_notify_task = None
+        self._pending_connect_notify_targets.clear()
         for task in self._pending_text_batch_tasks.values():
             if not task.done():
                 task.cancel()
@@ -528,11 +530,31 @@ class WeixinMultiAdapter(BasePlatformAdapter):
             try:
                 result = await self.send(chat_id=chat_id, content=content)
                 if not result.success:
+                    if result.error and "prepare failed" in result.error.lower():
+                        self._pending_connect_notify_targets.add(chat_id)
+                        logger.info("[%s] delaying connect notification for %s until a fresh context token arrives", self.name, _safe_id(chat_id))
                     logger.warning("[%s] connect notification failed for %s: %s", self.name, _safe_id(chat_id), result.error)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
                 logger.warning("[%s] connect notification failed for %s: %s", self.name, _safe_id(chat_id), exc)
+
+    async def _send_connect_notify_to(self, chat_id: str) -> None:
+        """Retry a deferred notification after the peer provides a fresh token."""
+        content = f"微信通道已连接（实例：{self._instance_suffix}）"
+        try:
+            result = await self.send(chat_id=chat_id, content=content)
+            if result.success:
+                logger.info("[%s] deferred connect notification sent to %s", self.name, _safe_id(chat_id))
+            else:
+                self._pending_connect_notify_targets.add(chat_id)
+                logger.warning("[%s] deferred connect notification failed for %s: %s", self.name, _safe_id(chat_id), result.error)
+        except asyncio.CancelledError:
+            self._pending_connect_notify_targets.add(chat_id)
+            raise
+        except Exception as exc:
+            self._pending_connect_notify_targets.add(chat_id)
+            logger.warning("[%s] deferred connect notification failed for %s: %s", self.name, _safe_id(chat_id), exc)
 
     async def _poll_loop(self) -> None:
         assert self._poll_session is not None
@@ -610,6 +632,9 @@ class WeixinMultiAdapter(BasePlatformAdapter):
         context_token = str(message.get("context_token") or "").strip()
         if context_token:
             self._token_store.set(sender_id, context_token)
+            if sender_id in self._pending_connect_notify_targets:
+                self._pending_connect_notify_targets.discard(sender_id)
+                asyncio.create_task(self._send_connect_notify_to(sender_id))
         asyncio.create_task(self._maybe_fetch_typing_ticket(sender_id, context_token or None))
 
         media_paths: List[str] = []
