@@ -83,6 +83,8 @@ platforms:
       cdn_base_url: "https://novac2c.cdn.weixin.qq.com/c2c"
       dm_policy: "pairing"
       group_policy: "disabled"
+      connect_notify:
+        - "402156474"
 
   weixin-work:
     enabled: true
@@ -101,6 +103,26 @@ platforms:
 | `allowlist` | 仅白名单用户 |
 | `disabled` | 禁用私聊 |
 
+### 连接通知
+
+在实例的 `extra` 中配置 `connect_notify`，每次连接成功（包括重连）后发送通知：
+
+```yaml
+connect_notify:
+  - "402156474"
+```
+
+也可以配置为布尔值：
+
+```yaml
+connect_notify: true
+```
+
+`true` 等价于 `"*"`，会通知该实例当前已知的收件人：已保存会话、`allowed_users` 和渠道目录中的收件人。
+也可以写成逗号分隔字符串，或使用实例环境变量 `WEIXIN_<NAME>_CONNECT_NOTIFY`。
+iLink 没有好友列表枚举接口，因此 `"*"` 不代表微信账号的全部好友；没有已知收件人时不会发送。
+通知失败只记录日志，不影响通道连接。
+
 ### 环境变量覆盖
 
 每个实例支持环境变量覆盖（`<NAME>` 是大写的实例名后缀）：
@@ -110,8 +132,10 @@ WEIXIN_<NAME>_TOKEN=xxx
 WEIXIN_<NAME>_ACCOUNT_ID=xxx
 WEIXIN_<NAME>_ALLOWED_USERS=user1,user2
 WEIXIN_<NAME>_ALLOW_ALL_USERS=true
-WEIXIN_<NAME>_HOME_CHANNEL=user_id@im.wechat
+WEIXIN_<NAME>_CONNECT_NOTIFY=true
 ```
+
+iLink 实例不配置 `home_channel`。每个实例的通知和对话目标由当前已知的微信对话对象决定。
 
 ## 架构
 

@@ -149,8 +149,6 @@ def cmd_add(instance_name: str):
         users_input = input("  Allowed user IDs (comma-separated): ").strip()
         allowed_users = [u.strip() for u in users_input.split(",") if u.strip()]
 
-    home_channel = input("  Home channel user ID (for cron/notifications, or empty): ").strip()
-
     # Build instance config
     instance_cfg = {
         "enabled": True,
@@ -165,9 +163,6 @@ def cmd_add(instance_name: str):
     }
     if allowed_users:
         instance_cfg["extra"]["allowed_users"] = allowed_users
-    if home_channel:
-        instance_cfg["extra"]["home_channel"] = home_channel
-
     platforms[instance_name] = instance_cfg
     _save_config(config)
 

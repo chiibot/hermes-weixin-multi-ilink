@@ -17,7 +17,7 @@ optional_env:
     description: "Per-instance iLink bot account_id override (e.g. abc123@im.bot)."
     prompt: "Per-instance account_id override"
     password: false
-  - name: WEIXIN_<NAME>_HOME_CHANNEL
-    description: "Per-instance home channel for cron/notification delivery."
-    prompt: "Per-instance home channel"
+  - name: WEIXIN_<NAME>_CONNECT_NOTIFY
+    description: "Set true to notify all currently known recipients after connection, or provide comma-separated chat IDs."
+    prompt: "Per-instance connection notification recipients"
     password: false

@@ -341,6 +341,7 @@ class WeixinMultiAdapter(BasePlatformAdapter):
         self._poll_session: Optional[aiohttp.ClientSession] = None
         self._send_session: Optional[aiohttp.ClientSession] = None
         self._poll_task: Optional[asyncio.Task] = None
+        self._connect_notify_task: Optional[asyncio.Task] = None
         self._dedup = MessageDeduplicator(ttl_seconds=MESSAGE_DEDUP_TTL_SECONDS)
 
         self._account_id = self._get_config_value(extra, "account_id", default="").strip()
@@ -353,6 +354,10 @@ class WeixinMultiAdapter(BasePlatformAdapter):
         self._send_text_gate = asyncio.Lock()
         self._dm_policy = str(self._get_config_value(extra, "dm_policy", default="open")).strip().lower()
         self._group_policy = str(self._get_config_value(extra, "group_policy", default="disabled")).strip().lower()
+        connect_notify = extra.get("connect_notify")
+        if connect_notify is None:
+            connect_notify = os.getenv(f"{self._env_prefix}_CONNECT_NOTIFY", "")
+        self._connect_notify = self._coerce_connect_notify(connect_notify)
         allowed_users = extra.get("allowed_users", extra.get("allow_from"))
         if allowed_users is None:
             allowed_users = os.getenv(f"{self._env_prefix}_ALLOWED_USERS", "")
@@ -399,6 +404,23 @@ class WeixinMultiAdapter(BasePlatformAdapter):
             return [str(item).strip() for item in value if str(item).strip()]
         return [str(value).strip()] if str(value).strip() else []
 
+    @classmethod
+    def _coerce_connect_notify(cls, value: Any) -> List[str]:
+        """Normalize connect notification config.
+
+        A boolean true means notify all currently known recipients, matching
+        the wildcard form ["*"]. Explicit recipient lists remain supported.
+        """
+        if isinstance(value, bool):
+            return ["*"] if value else []
+        if isinstance(value, str):
+            normalized = value.strip().lower()
+            if normalized in {"true", "yes", "on", "1"}:
+                return ["*"]
+            if normalized in {"false", "no", "off", "0"}:
+                return []
+        return cls._coerce_list(value)
+
     def _sync_buf_path(self) -> Path:
         return self._instance_root / f"{self._instance_suffix}.sync.json"
 
@@ -438,12 +460,23 @@ class WeixinMultiAdapter(BasePlatformAdapter):
         self._token_store.restore()
         self._poll_task = asyncio.create_task(self._poll_loop(), name=f"{self._platform_name}-poll")
         self._mark_connected()
+        if self._connect_notify:
+            self._connect_notify_task = asyncio.create_task(
+                self._send_connect_notify(), name=f"{self._platform_name}-connect-notify"
+            )
         if self._group_policy != "disabled":
             logger.warning("[%s] group_policy=%s is enabled, but ordinary WeChat group delivery may still be unavailable on iLink bot identities.", self.name, self._group_policy)
         return True
 
     async def disconnect(self) -> None:
         self._running = False
+        if self._connect_notify_task and not self._connect_notify_task.done():
+            self._connect_notify_task.cancel()
+            try:
+                await self._connect_notify_task
+            except asyncio.CancelledError:
+                pass
+        self._connect_notify_task = None
         for task in self._pending_text_batch_tasks.values():
             if not task.done():
                 task.cancel()
@@ -464,6 +497,42 @@ class WeixinMultiAdapter(BasePlatformAdapter):
         self._send_session = None
         self._release_platform_lock()
         self._mark_disconnected()
+
+    def _connect_notify_targets(self) -> List[str]:
+        configured = self._connect_notify
+        if "*" not in configured:
+            return list(dict.fromkeys(target for target in configured if target and target != self._account_id))
+
+        targets = set(self._token_store.user_ids())
+        targets.update(self._allow_from)
+        directory_path = self._hermes_home / "channel_directory.json"
+        try:
+            directory = json.loads(directory_path.read_text(encoding="utf-8"))
+            entries = (directory.get("platforms") or {}).get(self._platform_name) or []
+            targets.update(str(entry.get("id")).strip() for entry in entries if isinstance(entry, dict) and entry.get("id"))
+        except (OSError, ValueError, TypeError) as exc:
+            logger.debug("[%s] unable to read channel directory for connect notification: %s", self.name, exc)
+        targets.discard("")
+        targets.discard("*")
+        targets.discard(self._account_id)
+        return sorted(targets)
+
+    async def _send_connect_notify(self) -> None:
+        targets = self._connect_notify_targets()
+        if not targets:
+            if "*" in self._connect_notify:
+                logger.warning("[%s] connect_notify=* has no known recipients", self.name)
+            return
+        content = f"微信通道已连接（实例：{self._instance_suffix}）"
+        for chat_id in targets:
+            try:
+                result = await self.send(chat_id=chat_id, content=content)
+                if not result.success:
+                    logger.warning("[%s] connect notification failed for %s: %s", self.name, _safe_id(chat_id), result.error)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning("[%s] connect notification failed for %s: %s", self.name, _safe_id(chat_id), exc)
 
     async def _poll_loop(self) -> None:
         assert self._poll_session is not None
@@ -1003,7 +1072,6 @@ def register(ctx) -> None:
             install_hint="pip install aiohttp cryptography certifi",
             allowed_users_env=f"{env_prefix}_ALLOWED_USERS",
             allow_all_env=f"{env_prefix}_ALLOW_ALL_USERS",
-            cron_deliver_env_var=f"{env_prefix}_HOME_CHANNEL",
             max_message_length=WeixinMultiAdapter.MAX_MESSAGE_LENGTH,
             emoji="💬",
             allow_update_command=True,

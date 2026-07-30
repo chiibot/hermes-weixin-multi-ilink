@@ -51,6 +51,10 @@ class ContextTokenStore:
         if self._cache.pop(user_id, None) is not None:
             self._persist()
 
+    def user_ids(self) -> list[str]:
+        """Return the peer IDs currently known by this instance."""
+        return list(self._cache)
+
     def _persist(self) -> None:
         try:
             atomic_json_write(self.path, dict(sorted(self._cache.items())))
