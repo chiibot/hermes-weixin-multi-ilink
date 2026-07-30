@@ -777,7 +777,18 @@ class WeixinMultiAdapter(BasePlatformAdapter):
                             self._token_store.delete(chat_id)
                             continue
                         if ret == RATE_LIMIT_ERRCODE or errcode == RATE_LIMIT_ERRCODE:
-                            last_error = RuntimeError(f"iLink sendmessage rate limited: ret={ret} errcode={errcode} errmsg={resp.get('errmsg')}")
+                            errmsg = str(resp.get("errmsg") or "")
+                            if (
+                                "prepare failed" in errmsg.lower()
+                                and current_token
+                                and not retried_without_token
+                            ):
+                                retried_without_token = True
+                                current_token = None
+                                self._token_store.delete(chat_id)
+                                logger.info("[%s] retrying send without stale context token for %s", self.name, _safe_id(chat_id))
+                                continue
+                            last_error = RuntimeError(f"iLink sendmessage rate limited: ret={ret} errcode={errcode} errmsg={errmsg}")
                             if attempt >= self._send_chunk_retries:
                                 break
                             await asyncio.sleep(self._send_chunk_retry_delay_seconds * 3)
