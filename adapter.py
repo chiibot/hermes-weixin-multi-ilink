@@ -459,6 +459,7 @@ class WeixinMultiAdapter(BasePlatformAdapter):
         no_timeout = aiohttp.ClientTimeout(total=None, connect=None, sock_connect=None, sock_read=None)
         self._send_session = aiohttp.ClientSession(trust_env=True, connector=_make_ssl_connector(), timeout=no_timeout)
         self._token_store.restore()
+        self._ensure_internal_home_target()
         self._poll_task = asyncio.create_task(self._poll_loop(), name=f"{self._platform_name}-poll")
         self._mark_connected()
         if self._connect_notify:
@@ -499,6 +500,16 @@ class WeixinMultiAdapter(BasePlatformAdapter):
         self._send_session = None
         self._release_platform_lock()
         self._mark_disconnected()
+
+    def _ensure_internal_home_target(self, chat_id: Optional[str] = None) -> None:
+        """Set the gateway compatibility target without exposing a home-channel concept."""
+        env_name = f"{self._env_prefix}_HOME_CHANNEL"
+        if os.getenv(env_name):
+            return
+        candidates = [chat_id] if chat_id else self._token_store.user_ids()
+        candidates = [str(value).strip() for value in candidates if str(value).strip()]
+        if len(candidates) == 1:
+            os.environ[env_name] = candidates[0]
 
     def _connect_notify_targets(self) -> List[str]:
         configured = self._connect_notify
@@ -632,6 +643,7 @@ class WeixinMultiAdapter(BasePlatformAdapter):
         context_token = str(message.get("context_token") or "").strip()
         if context_token:
             self._token_store.set(sender_id, context_token)
+            self._ensure_internal_home_target(sender_id)
             if sender_id in self._pending_connect_notify_targets:
                 self._pending_connect_notify_targets.discard(sender_id)
                 asyncio.create_task(self._send_connect_notify_to(sender_id))
@@ -1108,6 +1120,7 @@ def register(ctx) -> None:
             install_hint="pip install aiohttp cryptography certifi",
             allowed_users_env=f"{env_prefix}_ALLOWED_USERS",
             allow_all_env=f"{env_prefix}_ALLOW_ALL_USERS",
+            cron_deliver_env_var=f"{env_prefix}_HOME_CHANNEL",
             max_message_length=WeixinMultiAdapter.MAX_MESSAGE_LENGTH,
             emoji="💬",
             allow_update_command=True,
